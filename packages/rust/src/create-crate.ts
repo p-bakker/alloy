@@ -5,6 +5,8 @@ import {
   getSymbolCreatorSymbol,
   refkey,
   REFKEYABLE,
+  root,
+  useBinder,
   type Binder,
   type Refkey,
   type RefkeyableObject,
@@ -148,6 +150,33 @@ interface BinderState {
   crateScope: RustCrateScope;
   moduleScopes: Map<string, RustModuleScope>;
   createdSymbols: Map<Refkey, RustOutputSymbol>;
+  /** Registering a symbol's refkeys unwraps them, re-entering materialization
+   * for the entry being built. */
+  materializing: Set<Refkey>;
+}
+
+/**
+ * Rewire a refkey so unwrapping it first creates the symbol it names in the
+ * binder currently in context.
+ *
+ * @remarks
+ *
+ * Core unwraps via `[REFKEYABLE]()` at every point that could need the symbol
+ * — insertion, `<Reference>`, `getSymbolForRefkey` — so this covers every use.
+ * Returning `this` keeps it a genuine `Refkey`, indistinguishable from an
+ * eager one.
+ */
+function lazyRefkey(key: Refkey, materialize: () => void): Refkey {
+  Object.defineProperty(key, REFKEYABLE, {
+    value(this: Refkey) {
+      materialize();
+      return this;
+    },
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+  return key;
 }
 
 function isSymbolDescriptor(value: CrateItem): value is SymbolDescriptor {
@@ -168,24 +197,52 @@ export function createCrate<const TItems extends Record<string, CrateItem>>(
     scopes: new WeakMap<Binder, RustCrateScope>(),
   };
 
-  const crateRef = {
-    [getSymbolCreatorSymbol()](binder: Binder) {
-      const state = mapGet(binderStates, binder, () =>
-        createBinderState(binder, descriptor, crateFactoryState),
+  function materializeInto(binder: Binder, entry: DescriptorEntry) {
+    const state = mapGet(binderStates, binder, () =>
+      createBinderState(binder, descriptor, crateFactoryState),
+    );
+
+    if (
+      state.createdSymbols.has(entry.symbolRefkey) ||
+      state.materializing.has(entry.symbolRefkey)
+    ) {
+      return;
+    }
+
+    state.materializing.add(entry.symbolRefkey);
+    try {
+      const moduleScope = ensureModuleScope(
+        state,
+        entry.modulePath,
+        descriptor.name,
       );
+      const symbol = createSymbolFromDescriptor(binder, moduleScope, entry);
+      state.createdSymbols.set(entry.symbolRefkey, symbol);
+    } finally {
+      state.materializing.delete(entry.symbolRefkey);
+    }
+  }
 
+  /**
+   * `root()` rather than `untrack()`: refkeys are unwrapped from inside
+   * effects, which dispose everything created under them on re-run. Symbols
+   * and scopes own effects, and are cached, so nothing would rebuild them.
+   * They live as long as the binder, not as long as the first reference.
+   */
+  function materializeInContext(entry: DescriptorEntry) {
+    const binder = useBinder();
+    if (!binder) {
+      return;
+    }
+    root(() => materializeInto(binder, entry));
+  }
+
+  const crateRef = {
+    // Eager path for `<Output externals={[...]}>`, which resolves a crate
+    // against a binder nothing has rendered into. Refkeys don't need it.
+    [getSymbolCreatorSymbol()](binder: Binder) {
       for (const entry of entries) {
-        if (state.createdSymbols.has(entry.symbolRefkey)) {
-          continue;
-        }
-
-        const moduleScope = ensureModuleScope(
-          state,
-          entry.modulePath,
-          descriptor.name,
-        );
-        const symbol = createSymbolFromDescriptor(binder, moduleScope, entry);
-        state.createdSymbols.set(entry.symbolRefkey, symbol);
+        materializeInto(binder, entry);
       }
     },
     [crateFactoryStateSymbol]: crateFactoryState,
@@ -197,7 +254,25 @@ export function createCrate<const TItems extends Record<string, CrateItem>>(
     exportName: string,
     symbolDescriptor: SymbolDescriptor,
   ) {
-    const symbolRefkey = refkey(descriptor.items, modulePath, exportName);
+    const entry: DescriptorEntry = {
+      modulePath,
+      exportName,
+      descriptor: symbolDescriptor,
+      symbolRefkey: refkey(descriptor.items, modulePath, exportName),
+      items: descriptor.items,
+    };
+    entries.push(entry);
+
+    const materialize = () => materializeInContext(entry);
+    const symbolRefkey = lazyRefkey(entry.symbolRefkey, materialize);
+    // Members exist only once their owner is built, so they share its
+    // `materialize`.
+    const memberRefkeyFor = (memberName: string) =>
+      lazyRefkey(
+        refkey(descriptor.items, modulePath, exportName, memberName),
+        materialize,
+      );
+
     const isNamedType =
       symbolDescriptor.kind === "struct" ||
       symbolDescriptor.kind === "enum" ||
@@ -217,12 +292,7 @@ export function createCrate<const TItems extends Record<string, CrateItem>>(
         for (const [memberName, memberDesc] of Object.entries(
           symbolDescriptor.members,
         )) {
-          const memberRefkey = refkey(
-            descriptor.items,
-            modulePath,
-            exportName,
-            memberName,
-          );
+          const memberRefkey = memberRefkeyFor(memberName);
           memberRefs[memberName] =
             memberDesc.kind === "variant"
               ? createVariantComponent(
@@ -281,12 +351,7 @@ export function createCrate<const TItems extends Record<string, CrateItem>>(
       for (const [memberName, memberDesc] of Object.entries(
         symbolDescriptor.members,
       )) {
-        const memberRefkey = refkey(
-          descriptor.items,
-          modulePath,
-          exportName,
-          memberName,
-        );
+        const memberRefkey = memberRefkeyFor(memberName);
         if (memberDesc.kind === "variant") {
           symbolWithMembers[memberName] = createVariantComponent(
             memberRefkey,
@@ -300,14 +365,6 @@ export function createCrate<const TItems extends Record<string, CrateItem>>(
     } else {
       target[exportName] = symbolRefkey;
     }
-
-    entries.push({
-      modulePath,
-      exportName,
-      descriptor: symbolDescriptor,
-      symbolRefkey,
-      items: descriptor.items,
-    });
   }
 
   for (const [key, value] of Object.entries(descriptor.items)) {
@@ -357,6 +414,7 @@ function createBinderState(
     crateScope,
     moduleScopes: new Map(),
     createdSymbols: new Map(),
+    materializing: new Set(),
   };
 }
 

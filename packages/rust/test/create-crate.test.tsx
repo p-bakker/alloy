@@ -6,12 +6,16 @@ import {
   Output,
   render,
   toRefkey,
+  useBinder,
+  type Binder,
   type Children,
 } from "@alloy-js/core";
 import { describe, expect, it } from "vitest";
 
+import { std } from "../src/builtins/std/index.js";
 import { CrateDirectory } from "../src/components/crate-directory.js";
 import { SourceFile } from "../src/components/source-file.js";
+import { TypeAlias } from "../src/components/type-alias.js";
 import { useCrateContext } from "../src/context/crate-context.js";
 import {
   createCrate,
@@ -33,6 +37,26 @@ function ScopeCapture(props: ScopeCaptureProps) {
   const crateScope = useCrateContext()!.scope;
   props.onCapture(moduleScope, crateScope);
   return <>{props.children}</>;
+}
+
+function BinderCapture(props: { onCapture: (binder: Binder) => void }) {
+  props.onCapture(useBinder()!);
+  return null;
+}
+
+function countSymbols(scope: RustCrateScope | RustModuleScope | undefined) {
+  if (!scope) return 0;
+  let total = 0;
+  const walk = (current: any) => {
+    for (const space of current.spaces) {
+      total += space.symbolNames.size;
+    }
+    for (const child of current.children) {
+      walk(child);
+    }
+  };
+  walk(scope);
+  return total;
 }
 
 function findChildModule(
@@ -343,6 +367,112 @@ describe("createCrate", () => {
     if (typeof dep === "object") {
       expect(dep).not.toHaveProperty("features");
     }
+  });
+
+  describe("lazy symbol creation", () => {
+    const tokio = createCrate({
+      name: "tokio",
+      version: "1.42.0",
+      items: {
+        Handle: { kind: "struct" },
+        runtime: {
+          Runtime: { kind: "struct" },
+          Builder: { kind: "struct" },
+        },
+        net: {
+          TcpStream: { kind: "struct" },
+        },
+      },
+    });
+
+    function renderWith(children: Children) {
+      let binder: Binder | undefined;
+      const output = render(
+        <Output externals={[]}>
+          <CrateDirectory name="my_crate">
+            <SourceFile path="lib">
+              <BinderCapture onCapture={(b) => (binder = b)} />
+              {children}
+            </SourceFile>
+          </CrateDirectory>
+        </Output>,
+      );
+      return { output, crateScope: getCrateScope(tokio, binder!) };
+    }
+
+    it("creates no symbols for a crate nothing references", () => {
+      const { crateScope } = renderWith("fn main() {}");
+      expect(crateScope).toBeUndefined();
+    });
+
+    it("creates only the referenced symbol, not the rest of the crate", () => {
+      const { output, crateScope } = renderWith(
+        <>type A = {tokio.runtime.Runtime};</>,
+      );
+
+      expect(countSymbols(crateScope)).toBe(1);
+      expect(findFile(output, "src/lib").contents).toContain(
+        "use tokio::runtime::Runtime;",
+      );
+      expect(findChildModule(crateScope!, "runtime")).toBeDefined();
+      expect(findChildModule(crateScope!, "net")).toBeUndefined();
+    });
+
+    it("creates each referenced symbol once across repeated references", () => {
+      const { crateScope } = renderWith(
+        <>
+          type A = {tokio.runtime.Runtime}; type B = {tokio.runtime.Runtime};
+          type C = {tokio.net.TcpStream};
+        </>,
+      );
+
+      expect(countSymbols(crateScope)).toBe(2);
+    });
+
+    it("resolves builtin crates with no eager registration at all", () => {
+      const output = render(
+        <Output>
+          <CrateDirectory name="my_crate">
+            <SourceFile path="lib">
+              type A = {std.collections.HashMap};
+            </SourceFile>
+          </CrateDirectory>
+        </Output>,
+      );
+
+      expect(findFile(output, "src/lib").contents.trim()).toBe(
+        ["use std::collections::HashMap;", "type A = HashMap;"].join("\n"),
+      );
+    });
+
+    it("keeps a lazily created symbol usable when its reference re-resolves", () => {
+      // The local `Result` shadows both references, re-resolving them after
+      // the resolution that created their symbols.
+      const output = render(
+        <Output>
+          <CrateDirectory name="my_crate">
+            <SourceFile path="lib">
+              type Fmt = {std.fmt.Result};{"\n"}
+              <TypeAlias name="Result" pub typeParameters={[{ name: "T" }]}>
+                {std.result.Result}
+                {"<T, String>"}
+              </TypeAlias>
+            </SourceFile>
+          </CrateDirectory>
+        </Output>,
+      );
+
+      const content = findFile(output, "src/lib").contents.trim();
+      expect(content).toContain("type Fmt = std::fmt::Result;");
+      expect(content).toContain("= std::result::Result<T, String>");
+    });
+
+    it("still registers the whole crate when passed as an external", () => {
+      const binder = createOutputBinder();
+      getSymbolCreator(tokio)(binder);
+
+      expect(countSymbols(getCrateScope(tokio, binder))).toBe(4);
+    });
   });
 
   it("collects features from instance-member refkeys", () => {

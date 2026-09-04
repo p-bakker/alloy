@@ -2,15 +2,10 @@ import {
   Scope,
   SourceDirectory,
   createScope,
-  getSymbolCreator,
   isComponentCreator,
-  useBinder,
   type Children,
 } from "@alloy-js/core";
 
-import { alloc } from "../builtins/alloc/index.js";
-import { core } from "../builtins/core/index.js";
-import { std } from "../builtins/std/index.js";
 import type { CrateContextValue } from "../context/crate-context.js";
 import { CrateContext } from "../context/crate-context.js";
 import {
@@ -32,14 +27,8 @@ export interface CrateDirectoryProps {
 }
 
 export function CrateDirectory(props: CrateDirectoryProps) {
-  const binder = useBinder()!;
-  // std is always registered so that std refkeys resolve even under #![no_std];
-  // under noStd, the reference resolver swaps imports to alloc/core for any
-  // symbol that carries a canonicalCrate.
-  getSymbolCreator(std)(binder);
-  getSymbolCreator(alloc)(binder);
-  getSymbolCreator(core)(binder);
-
+  // Builtin refkeys create their symbols on first use; under #![no_std] the
+  // resolver rewrites imports from the symbol's own canonicalCrate.
   const scope = createScope(RustCrateScope, props.name, props.version);
   const sourcePath = props.sourcePath ?? "src";
   const context: CrateContextValue = {
