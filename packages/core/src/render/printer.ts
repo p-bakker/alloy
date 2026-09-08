@@ -100,9 +100,8 @@ function fits(
   restCommands: Cmd[],
   width: number,
   hasLineSuffix: boolean,
-  groupModeMap: Record<symbol, Mode>,
+  ctx: MeasureContext,
   mustBeFlat: boolean,
-  maxMemo: MaxMemo,
 ): boolean {
   if (width === Number.POSITIVE_INFINITY) return true;
   let restIdx = restCommands.length;
@@ -236,7 +235,7 @@ function fits(
         const broken =
           isGroupBroken(el) ||
           (groupMax !== undefined &&
-            exceedsMax(el, groupMax, hasLineSuffix, groupModeMap, maxMemo));
+            exceedsMax(el, groupMax, hasLineSuffix, ctx));
         if (mustBeFlat && broken) return false;
         const groupMode: Mode = broken ? MODE_BREAK : mode;
         // alloy doesn't use expandedStates — descend into children.
@@ -251,7 +250,7 @@ function fits(
           | { flatNode?: ElementNode; flatText?: string; groupId?: symbol }
           | undefined;
         const groupMode: Mode = data?.groupId
-          ? groupModeMap[data.groupId] || MODE_FLAT
+          ? ctx.groupModeMap[data.groupId] || MODE_FLAT
           : mode;
         if (groupMode === MODE_BREAK) {
           for (let c = el.lastChild; c !== null; c = c.previousSibling) {
@@ -272,7 +271,7 @@ function fits(
           | { groupId?: symbol; negate?: boolean }
           | undefined;
         const groupMode: Mode = data?.groupId
-          ? groupModeMap[data.groupId] || MODE_FLAT
+          ? ctx.groupModeMap[data.groupId] || MODE_FLAT
           : mode;
         // For width measurement, indent vs no-indent doesn't matter (no
         // newlines emitted in the candidate group while measuring flat,
@@ -305,6 +304,13 @@ function fits(
   return false;
 }
 
+/** Per-print state shared between printing and `fits`. */
+interface MeasureContext {
+  /** Modes of the groups printed so far, by `id`. */
+  groupModeMap: Record<symbol, Mode>;
+  maxMemo: MaxMemo;
+}
+
 /**
  * Per-print memo for `exceedsMax`. Without it every enclosing `max` group
  * re-measures a nested one's subtree on top of that group's own
@@ -325,6 +331,19 @@ interface MaxMemoEntry {
   results: [boolean | undefined, boolean | undefined];
 }
 
+function createMeasureContext(): MeasureContext {
+  return { groupModeMap: {}, maxMemo: { gen: 0, entries: new Map() } };
+}
+
+/**
+ * Records a printed group's mode. `fits` reads an unknown id as flat, so
+ * only a visible change expires the memo.
+ */
+function setGroupMode(ctx: MeasureContext, id: symbol, mode: Mode): void {
+  if ((ctx.groupModeMap[id] ?? MODE_FLAT) !== mode) ctx.maxMemo.gen++;
+  ctx.groupModeMap[id] = mode;
+}
+
 /**
  * Whether the flat form of a `max` group's children is wider than `max`.
  * Measures the children rather than `el` itself so that `fits` doesn't
@@ -335,9 +354,9 @@ function exceedsMax(
   el: ElementNode,
   max: number,
   hasLineSuffix: boolean,
-  groupModeMap: Record<symbol, Mode>,
-  maxMemo: MaxMemo,
+  ctx: MeasureContext,
 ): boolean {
+  const { maxMemo } = ctx;
   let entry = maxMemo.entries.get(el);
   if (entry === undefined || entry.gen !== maxMemo.gen) {
     entry = { gen: maxMemo.gen, results: [undefined, undefined] };
@@ -351,9 +370,8 @@ function exceedsMax(
       [],
       max,
       hasLineSuffix,
-      groupModeMap,
+      ctx,
       true,
-      maxMemo,
     );
     entry.results[slot] = result;
   }
@@ -437,8 +455,7 @@ export function printNodeToString(
   // accurate). The `isGroupBroken` helper below reads it in O(1) so we
   // no longer need the per-print `propagateBreaks` walk over the tree.
 
-  const groupModeMap: Record<symbol, Mode> = {};
-  const maxMemo: MaxMemo = { gen: 0, entries: new Map() };
+  const ctx = createMeasureContext();
   const width = options.printWidth;
   const newLine = "\n";
   let pos = 0;
@@ -660,8 +677,7 @@ export function printNodeToString(
     const max = data?.max;
     const broken =
       isGroupBroken(el) ||
-      (max !== undefined &&
-        exceedsMax(el, max, lineSuffix.length > 0, groupModeMap, maxMemo));
+      (max !== undefined && exceedsMax(el, max, lineSuffix.length > 0, ctx));
 
     switch (mode) {
       case MODE_FLAT: {
@@ -686,10 +702,7 @@ export function printNodeToString(
         };
         const rem = width - pos;
         const hasLS = lineSuffix.length > 0;
-        if (
-          !broken &&
-          fits(next, cmds, rem, hasLS, groupModeMap, false, maxMemo)
-        ) {
+        if (!broken && fits(next, cmds, rem, hasLS, ctx, false)) {
           // Push children flat.
           pushChildrenReversedAtMode(el, ind, MODE_FLAT);
         } else {
@@ -700,11 +713,11 @@ export function printNodeToString(
       }
     }
     if (groupId) {
-      const m: Mode = cmds.length > 0 ? cmds[cmds.length - 1].mode : mode;
-      // `fits` reads an unknown id as flat, so only a visible change expires
-      // the memo.
-      if ((groupModeMap[groupId] ?? MODE_FLAT) !== m) maxMemo.gen++;
-      groupModeMap[groupId] = m;
+      setGroupMode(
+        ctx,
+        groupId,
+        cmds.length > 0 ? cmds[cmds.length - 1].mode : mode,
+      );
     }
   }
 
@@ -724,7 +737,7 @@ export function printNodeToString(
       | { flatNode?: ElementNode; flatText?: string; groupId?: symbol }
       | undefined;
     const groupMode: Mode | undefined = data?.groupId
-      ? groupModeMap[data.groupId]
+      ? ctx.groupModeMap[data.groupId]
       : mode;
     if (groupMode === MODE_BREAK) {
       // Push children (the breakContents).
@@ -742,7 +755,7 @@ export function printNodeToString(
   function handleIndentIfBreak(el: ElementNode, ind: Indent, mode: Mode): void {
     const data = el.data as { groupId?: symbol; negate?: boolean } | undefined;
     const groupMode: Mode | undefined = data?.groupId
-      ? groupModeMap[data.groupId]
+      ? ctx.groupModeMap[data.groupId]
       : mode;
     const negate = !!data?.negate;
     if (groupMode === MODE_BREAK) {
@@ -789,9 +802,8 @@ export function printNodeToString(
       [],
       rem,
       lineSuffix.length > 0,
-      groupModeMap,
+      ctx,
       true,
-      maxMemo,
     );
     if (length === 1) {
       if (contentFits) cmds.push(contentFlatCmd);
@@ -829,9 +841,8 @@ export function printNodeToString(
       [],
       rem,
       lineSuffix.length > 0,
-      groupModeMap,
+      ctx,
       true,
-      maxMemo,
     );
     if (firstAndSecondContentFits) {
       cmds.push(remainingCmd, whitespaceFlatCmd, contentFlatCmd);
