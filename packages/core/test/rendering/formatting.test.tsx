@@ -278,6 +278,29 @@ describe("group with max", () => {
     );
   });
 
+  it("prints 30 nested max groups", () => {
+    // Without the per-print memo this is 2^30 measurements, and the test
+    // fails on the timeout.
+    let el = (
+      <group max={100}>
+        a<softline />b
+      </group>
+    );
+    for (let i = 0; i < 30; i++) {
+      el = (
+        <group max={100}>
+          {"("}
+          {el}
+          <softline />
+          {")"}
+        </group>
+      );
+    }
+    expect(el).toRenderTo("(".repeat(30) + "ab" + ")".repeat(30), {
+      printWidth: 100,
+    });
+  });
+
   it("publishes a broken mode under `id` for a later <ifBreak>", () => {
     const id = Symbol();
     expect(
