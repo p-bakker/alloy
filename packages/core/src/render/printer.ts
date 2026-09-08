@@ -229,7 +229,13 @@ function fits(
         // Width-neutral marker.
         break;
       case "group": {
-        const broken = isGroupBroken(el);
+        const groupMax = (el.data as { max?: number } | undefined)?.max;
+        // A group past its `max` breaks wherever it prints, so it measures
+        // as broken here too.
+        const broken =
+          isGroupBroken(el) ||
+          (groupMax !== undefined &&
+            exceedsMax(el, cmd.ind, groupMax, hasLineSuffix, groupModeMap));
         if (mustBeFlat && broken) return false;
         const groupMode: Mode = broken ? MODE_BREAK : mode;
         // alloy doesn't use expandedStates — descend into children.
@@ -296,6 +302,46 @@ function fits(
   }
   void dummyInd;
   return false;
+}
+
+/**
+ * Whether the flat form of a `max` group's children is wider than `max`.
+ * Measures the children rather than `el` itself so that `fits` doesn't
+ * recurse back in here.
+ *
+ * Not memoized: the result depends on `hasLineSuffix` as well as on the
+ * node, so nesting `max` groups `d` deep re-measures the innermost subtree
+ * up to `2^d` times.
+ */
+function exceedsMax(
+  el: ElementNode,
+  ind: Indent,
+  max: number,
+  hasLineSuffix: boolean,
+  groupModeMap: Record<symbol, Mode>,
+): boolean {
+  return !fits(
+    { ind, mode: MODE_FLAT, frame: childrenFrame(el) },
+    [],
+    max,
+    hasLineSuffix,
+    groupModeMap,
+    true,
+  );
+}
+
+/**
+ * Collected fresh rather than through `collectChildren`: that cache is
+ * never invalidated, and a `max` group can gain children between two
+ * prints of the same tree.
+ */
+function childrenFrame(el: ElementNode): SynthFrame {
+  const items: Frame[] = [];
+  for (let c = el.firstChild; c !== null; c = c.nextSibling) {
+    if (c.nodeType === COMMENT_NODE) continue;
+    items.push(c);
+  }
+  return { [SYNTH]: true, kind: "list", items };
 }
 
 // #endregion
@@ -576,9 +622,15 @@ export function printNodeToString(
   }
 
   function handleGroup(el: ElementNode, ind: Indent, mode: Mode): void {
-    const data = el.data as { shouldBreak?: boolean; id?: symbol } | undefined;
-    const broken = isGroupBroken(el);
+    const data = el.data as
+      | { shouldBreak?: boolean; id?: symbol; max?: number }
+      | undefined;
     const groupId = data?.id;
+    const max = data?.max;
+    const broken =
+      isGroupBroken(el) ||
+      (max !== undefined &&
+        exceedsMax(el, ind, max, lineSuffix.length > 0, groupModeMap));
 
     switch (mode) {
       case MODE_FLAT: {
@@ -593,14 +645,14 @@ export function printNodeToString(
       // eslint-disable-next-line no-fallthrough
       case MODE_BREAK: {
         shouldRemeasure = false;
-        // Build a "candidate" cmd that pushes the group's children flat.
-        // We measure via fits using a synthetic single frame: the
-        // element itself with mode=FLAT. But fits descends into children
-        // since group dispatches to them. To match prettier semantics
-        // exactly (fits treats group as: if mustBeFlat&&broken→false,
-        // else descend into contents at groupMode), passing the group
-        // itself works.
-        const next: Cmd = { ind, mode: MODE_FLAT, frame: el };
+        // Measuring the group itself matches Prettier: `fits` descends into
+        // a group's children at the group's mode. A `max` group hands over
+        // its children instead, or `fits` would re-run the `max` check.
+        const next: Cmd = {
+          ind,
+          mode: MODE_FLAT,
+          frame: max !== undefined ? childrenFrame(el) : el,
+        };
         const rem = width - pos;
         const hasLS = lineSuffix.length > 0;
         if (!broken && fits(next, cmds, rem, hasLS, groupModeMap, false)) {

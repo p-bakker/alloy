@@ -34,7 +34,29 @@ Format options ([`printWidth`, `tabWidth`, `useTabs`](api/types/CommonFormatOpti
 A group breaks if it contains `<hbr />`, `<lbr />`, `<breakParent />`, or has `shouldBreak`.
 
 - **`id`** — names the group for `<ifBreak>` / `<indentIfBreak>`.
+- **`max`** — caps the group's own flat width below `printWidth` (see below).
 - **`<breakParent />`** — forces all parent groups to break.
+
+#### Per-construct widths with `max`
+
+`printWidth` is a budget for the _line_, so whether a group fits depends on where on that line it starts. `max` is a budget for the _group_: its children are measured in their flat form against `max`, wherever the group appears. A group prints flat only when it passes both checks.
+
+```tsx
+<group max={20}>
+  {"[1, 2, 3,"}
+  <br />
+  {"4, 5, 6]"}
+</group>
+// Flat form is 18 columns, so `max` never breaks it: printWidth alone decides.
+```
+
+Reach for it when a layout rule is stated per construct rather than per line — a style that caps argument lists, collection literals or call chains below the file's print width.
+
+- A group past `max` breaks **even if it would have fit** the current line.
+- A group within `max` still breaks when it does not fit the line, so `max` never pushes a line past `printWidth`. A `max` above `printWidth` changes nothing.
+- A group whose flat form contains a group past its own `max` is past `max` too: the flat form has to be flat all the way down.
+
+Everything else about `<group>` still applies: `shouldBreak`, a contained hard line and `<breakParent />` force a break regardless of `max`, and `id` publishes the outcome to `<ifBreak>` / `<indentIfBreak>` as usual.
 
 ### Indentation
 

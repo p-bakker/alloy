@@ -18,6 +18,299 @@ describe("group", () => {
     );
   });
 });
+
+describe("group with max", () => {
+  it("breaks when the flat form exceeds max even if it fits in printWidth", () => {
+    expect(
+      <group max={10}>
+        1234567890
+        <sbr />
+        1234567890
+      </group>,
+    ).toRenderTo(
+      `
+        1234567890
+        1234567890
+      `,
+      { printWidth: 80 },
+    );
+  });
+
+  it("behaves like <group> when max equals printWidth", () => {
+    expect(
+      <group max={25}>
+        1234567890
+        <softline />
+        1234567890
+      </group>,
+    ).toRenderTo(`12345678901234567890`, { printWidth: 25 });
+    expect(
+      <group max={15}>
+        1234567890
+        <softline />
+        1234567890
+      </group>,
+    ).toRenderTo(
+      `
+        1234567890
+        1234567890
+      `,
+      { printWidth: 15 },
+    );
+  });
+
+  it("keeps the flat form when within max and printWidth", () => {
+    expect(
+      <group max={30}>
+        1234567890
+        <softline />
+        1234567890
+      </group>,
+    ).toRenderTo(`12345678901234567890`, { printWidth: 80 });
+  });
+
+  it("always breaks when the subtree contains a hard line", () => {
+    expect(
+      <group max={1000}>
+        a
+        <hardline />b
+      </group>,
+    ).toRenderTo(
+      `
+        a
+        b
+      `,
+      { printWidth: 80 },
+    );
+  });
+
+  it("composes: inner threshold is independent of the outer", () => {
+    // Outer max is generous (flat form fits) so the outer doesn't force a
+    // break. The inner max is tight, so the inner forces its own break.
+    expect(
+      <group max={100}>
+        outer(
+        <group max={10}>
+          1234567890
+          <softline />
+          1234567890
+        </group>
+        )
+      </group>,
+    ).toRenderTo(
+      `
+        outer(1234567890
+        1234567890)
+      `,
+      { printWidth: 80 },
+    );
+  });
+
+  it("composes: tight outer breaks without forcing an unrelated inner", () => {
+    // Inner fits within its own max, so it stays flat. Outer flat form
+    // exceeds its max, so the outer breaks around the inner.
+    expect(
+      <group max={5}>
+        before
+        <sbr />
+        <group max={100}>
+          ab
+          <softline />
+          cd
+        </group>
+        <sbr />
+        after
+      </group>,
+    ).toRenderTo(
+      `
+        before
+        abcd
+        after
+      `,
+      { printWidth: 80 },
+    );
+  });
+
+  it("forces a break when shouldBreak is explicitly set", () => {
+    expect(
+      <group max={1000} shouldBreak>
+        hi
+        <sbr />
+        bye
+      </group>,
+    ).toRenderTo(
+      `
+        hi
+        bye
+      `,
+    );
+  });
+
+  it("stays flat once an enclosing break makes room for it", () => {
+    // The flat outer is 33 columns, so the outer breaks at its own sbrs.
+    // On its own line the inner is 20 columns: within max and printWidth.
+    expect(
+      <group>
+        before
+        <sbr />
+        <group max={30}>
+          1234567890
+          <softline />
+          1234567890
+        </group>
+        <sbr />
+        after
+      </group>,
+    ).toRenderTo(
+      `
+        before
+        12345678901234567890
+        after
+      `,
+      { printWidth: 25 },
+    );
+  });
+
+  it("breaks when within max but not within the line", () => {
+    // Same tree at printWidth 15: the inner is within max but 20 columns
+    // do not fit even on a line of its own, so it breaks like any group.
+    expect(
+      <group>
+        before
+        <sbr />
+        <group max={30}>
+          1234567890
+          <softline />
+          1234567890
+        </group>
+        <sbr />
+        after
+      </group>,
+    ).toRenderTo(
+      `
+        before
+        1234567890
+        1234567890
+        after
+      `,
+      { printWidth: 15 },
+    );
+  });
+
+  it("counts a nested group past its max as broken", () => {
+    // The outer's flat form is 22 columns, within its max of 100, but it
+    // contains a group that will break, so the flat form cannot happen.
+    expect(
+      <group max={100}>
+        a
+        <sbr />
+        <group max={10}>
+          1234567890
+          <softline />
+          1234567890
+        </group>
+        <sbr />b
+      </group>,
+    ).toRenderTo(
+      `
+        a
+        1234567890
+        1234567890
+        b
+      `,
+      { printWidth: 80 },
+    );
+  });
+
+  it("a value past its max breaks internally and leaves the assignment flat", () => {
+    // The fluid assignment pattern: a group holding only an indented line
+    // decides whether the value moves to the next line, and the value is
+    // wrapped in indentIfBreak keyed to that group. The value's first line
+    // still fits the print width, so the assignment stays on one line.
+    const gid = Symbol("assign");
+    expect(
+      <group>
+        {"let v ="}
+        <group id={gid}>
+          <indent>
+            <line />
+          </indent>
+        </group>
+        <indentIfBreak groupId={gid}>
+          <group max={5}>
+            {"call("}
+            <indent>
+              <softline />
+              {"aaa,"}
+              <line />
+              {"bbb,"}
+            </indent>
+            <softline />
+            {")"}
+          </group>
+        </indentIfBreak>
+        {";"}
+      </group>,
+    ).toRenderTo(
+      `
+        let v = call(
+          aaa,
+          bbb,
+        );
+      `,
+      { printWidth: 30 },
+    );
+  });
+
+  it("never lets max push a line past printWidth", () => {
+    expect(
+      <group max={100}>
+        1234567890
+        <softline />
+        1234567890
+      </group>,
+    ).toRenderTo(
+      `
+        1234567890
+        1234567890
+      `,
+      { printWidth: 5 },
+    );
+  });
+
+  it("publishes a broken mode under `id` for a later <ifBreak>", () => {
+    const id = Symbol();
+    expect(
+      <>
+        <group id={id} max={5}>
+          {"aaa"}
+          <br />
+          {"bbb"}
+        </group>
+        <ifBreak groupId={id} flatContents={" flat"}>
+          {" broken"}
+        </ifBreak>
+      </>,
+    ).toRenderTo(`aaa\nbbb broken`);
+  });
+
+  it("publishes a flat mode under `id` for a later <ifBreak>", () => {
+    const id = Symbol();
+    expect(
+      <>
+        <group id={id} max={20}>
+          {"aaa"}
+          <br />
+          {"bbb"}
+        </group>
+        <ifBreak groupId={id} flatContents={" flat"}>
+          {" broken"}
+        </ifBreak>
+      </>,
+    ).toRenderTo(`aaa bbb flat`);
+  });
+});
+
 describe("indent", () => {
   it("indents its children", () => {
     expect(
