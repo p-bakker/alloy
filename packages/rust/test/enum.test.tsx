@@ -176,6 +176,27 @@ describe("EnumVariant", () => {
     `);
   });
 
+  it("renders a unit variant's discriminant", () => {
+    expect(
+      <Output>
+        <CrateDirectory name="my_crate">
+          <SourceFile path="lib.rs">
+            <EnumDeclaration name="Priority" attributes={[<Attribute name="repr" args="i32" />]}>
+              <EnumVariant name="Low" discriminant={1} />
+              <EnumVariant name="Below" discriminant={-2147483648} />
+            </EnumDeclaration>
+          </SourceFile>
+        </CrateDirectory>
+      </Output>,
+    ).toRenderTo(d`
+      #[repr(i32)]
+      enum Priority {
+          Low = 1,
+          Below = -2147483648,
+      }
+    `);
+  });
+
   it("renders tuple variant", () => {
     expect(
       <Output>

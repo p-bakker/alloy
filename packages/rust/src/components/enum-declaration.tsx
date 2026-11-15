@@ -43,6 +43,11 @@ export interface EnumVariantProps {
   doc?: string;
   kind?: "unit" | "tuple" | "struct";
   fields?: Children[];
+  /**
+   * The variant's explicit discriminant, rendered as `Name = <discriminant>`,
+   * such as an integer in an enum carrying `#[repr(i32)]`.
+   */
+  discriminant?: Children;
   children?: Children;
 }
 
@@ -152,6 +157,13 @@ export function EnumVariant(props: EnumVariantProps) {
     props.kind ??
     (tupleFields.length > 0 ? "tuple" : members.length > 0 ? "struct" : "unit");
   const tupleValues = tupleFields.length > 0 ? tupleFields : members;
+  const discriminant =
+    props.discriminant === undefined ? null : (
+      <>
+        {" = "}
+        {props.discriminant}
+      </>
+    );
 
   return (
     <CoreDeclaration symbol={variantSymbol}>
@@ -168,7 +180,9 @@ export function EnumVariant(props: EnumVariantProps) {
           <For each={tupleValues} joiner={", "}>
             {(field) => field}
           </For>
-          {"),"}
+          {")"}
+          {discriminant}
+          {","}
         </>
       ) : variantKind === "struct" ? (
         <>
@@ -179,10 +193,15 @@ export function EnumVariant(props: EnumVariantProps) {
             </For>
           </Indent>
           <hbr />
-          {"},"}
+          {"}"}
+          {discriminant}
+          {","}
         </>
       ) : (
-        ","
+        <>
+          {discriminant}
+          {","}
+        </>
       )}
     </CoreDeclaration>
   );
