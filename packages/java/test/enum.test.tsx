@@ -1,4 +1,4 @@
-import { code, namekey, Output, refkey } from "@alloy-js/core";
+import { code, For, namekey, Output, refkey } from "@alloy-js/core";
 import { expect, it } from "vitest";
 
 import * as jv from "../src/components/index.js";
@@ -83,6 +83,25 @@ it("declares members", () => {
         <jv.EnumMemberList>
           <jv.EnumMember name="ONE" />
           <jv.EnumMember name="TWO" />
+        </jv.EnumMemberList>
+      </jv.Enum>
+    </TestPackage>,
+  ).toRenderTo(`
+    package me.test.code;
+
+    public enum TestEnum {
+      ONE,
+      TWO;
+    }
+  `);
+});
+
+it("declares members from a <For>", () => {
+  expect(
+    <TestPackage>
+      <jv.Enum public name="TestEnum">
+        <jv.EnumMemberList>
+          <For each={["ONE", "TWO"]}>{(n) => <jv.EnumMember name={n} />}</For>
         </jv.EnumMemberList>
       </jv.Enum>
     </TestPackage>,

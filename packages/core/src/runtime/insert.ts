@@ -17,6 +17,7 @@ import { useContext } from "../context.js";
 import { SourceFileContext } from "../context/source-file.js";
 import { debug, type RenderNodeActions } from "../debug/index.js";
 import {
+  adoptContext,
   contentAdded,
   contentRemoved,
   effect,
@@ -32,7 +33,10 @@ import {
 import { isRefkey, isRefkeyable, toRefkey, type Refkey } from "../refkey.js";
 import { notifyRenderError } from "../render-error.js";
 import { popStack, pushStack } from "../render-stack.js";
-import { setContextForNode } from "../render/node-context.js";
+import {
+  getBuiltInContext,
+  setContextForNode,
+} from "../render/node-context.js";
 import {
   AlloyNode,
   CommentNode,
@@ -100,6 +104,8 @@ export function insert(
     // same value reference. AlloyNode is a real tree (one parent), so
     // clone on re-parent rather than steal from the prior insertion.
     const node = child.parentNode !== null ? child.cloneNode() : child;
+    const builtIn = node === child ? getBuiltInContext(node) : undefined;
+    if (builtIn !== undefined) adoptContext(builtIn);
     insertNode(parent, node, marker);
     return;
   }

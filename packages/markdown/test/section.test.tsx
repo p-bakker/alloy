@@ -1,3 +1,4 @@
+import { For } from "@alloy-js/core";
 import { expect, it } from "vitest";
 
 import { Section } from "../src/components/Section.jsx";
@@ -51,5 +52,21 @@ it("renders nested sections", () => {
     # hello
 
     world
+  `);
+});
+
+it("separates paragraphs from a <For> with a blank line", () => {
+  const template = mdTest([
+    <Section heading="hello">
+      <For each={["first", "second"]}>{(p) => p}</For>
+    </Section>,
+  ]);
+
+  expect(template).toRenderTo(`
+    # hello
+
+    first
+
+    second
   `);
 });

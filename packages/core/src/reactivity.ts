@@ -186,17 +186,7 @@ export function notifyContentState() {
       startContext.lastEmpty = true;
       if (startContext.isEmpty) startContext.isEmpty.value = true;
       startContext.onEmptyChange?.(true);
-
-      let current = startContext.owner;
-      while (current) {
-        if (current.childrenWithContent === 0) break;
-        current.childrenWithContent--;
-        if (current.childrenWithContent > 0) break;
-        current.lastEmpty = true;
-        if (current.isEmpty) current.isEmpty.value = true;
-        current.onEmptyChange?.(true);
-        current = current.owner;
-      }
+      releaseFromOwners(startContext);
     } else {
       if (!startContext.lastEmpty) return;
       startContext.lastEmpty = false;
@@ -214,6 +204,40 @@ export function notifyContentState() {
       }
     }
   });
+}
+
+/**
+ * Move `context`, a root built away from where its content is inserted, under
+ * the current context. Content that appears inside it later is then counted
+ * where it is shown rather than where it was built, so `mapJoin` and
+ * `ContentSlot` see it. The count the previous owners hold for it is released.
+ *
+ * @internal
+ */
+export function adoptContext(context: Context): void {
+  const adopted = context as InternalContext;
+  const target = globalContext;
+  if (target === null || adopted.owner === target) return;
+
+  if (!adopted.lastEmpty) untrack(() => releaseFromOwners(adopted));
+  adopted.owner = target;
+}
+
+/**
+ * Withdraw the content `context` contributed to its owners, walking up until
+ * an owner still has other content.
+ */
+function releaseFromOwners(context: InternalContext) {
+  let current = context.owner;
+  while (current) {
+    if (current.childrenWithContent === 0) break;
+    current.childrenWithContent--;
+    if (current.childrenWithContent > 0) break;
+    current.lastEmpty = true;
+    if (current.isEmpty) current.isEmpty.value = true;
+    current.onEmptyChange?.(true);
+    current = current.owner;
+  }
 }
 
 export interface RootOptions {
