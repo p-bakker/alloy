@@ -33,6 +33,7 @@ function Wrapper(props: { children?: Children }) {
 ### Children Utilities
 
 - [`childrenArray(fn, options?)`](api/functions/childrenArray.md) — resolves `Children` into a flat array.
+- [`listItems(fn, options?)`](api/functions/listItems.md) — like `childrenArray`, but a `<For>` or `<List>` child without separator props contributes its items. For components that place separators between items.
 - [`findKeyedChild(children, tag)`](api/functions/findKeyedChild.md) — finds a tagged child by its tag symbol.
 - [`findUnkeyedChildren(children)`](api/functions/findUnkeyedChildren.md) — returns all non-tagged children.
 

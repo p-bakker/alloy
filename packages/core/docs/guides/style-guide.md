@@ -109,6 +109,15 @@ const parameters = (props.parameters as string[]).map((name) => ({
 }));
 ```
 
+Inside a list component (`<List>`, `<StatementList>`, or a language package's list), a `<For>` without separator props contributes its items to the list, so the list punctuates each of them. Give the `<For>` a separator prop only when it should lay out its own items as a single entry:
+
+```tsx
+// ✅ Good — each member gets the list's comma
+<EnumMemberList>
+  <For each={members}>{(m) => <EnumMember name={m.name} />}</For>
+</EnumMemberList>
+```
+
 ## Fragments
 
 Use `<>...</>` to combine adjacent pieces of output without a wrapper. Prefer `code` template tags when the content is primarily text with interpolation:

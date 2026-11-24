@@ -227,7 +227,7 @@ emit(symbol.visibilityModifier + " ")                  // read back when renderi
 
 Provide these utility components:
 
-- **Comma-separated list** — wraps core `<List>` with language-appropriate separator, trailing punctuation, and break behavior. Used for parameter lists, arguments, array items, generics.
+- **Comma-separated list** — wraps core `<List>` with language-appropriate separator, trailing punctuation, and break behavior. Used for parameter lists, arguments, array items, generics. A list that places its own separators instead of wrapping `<List>` collects its items with [`listItems()`](../packages/core/docs/api/functions/listItems.md), so items written with `<For>` are punctuated one by one.
 - **Property/member name** — handles identifier quoting, private-member prefixes, and defaults to `MemberDeclarationContext` name.
 
 ### Implementation Checklist
@@ -286,6 +286,7 @@ Pass `opener`/`closer` for languages that use different delimiters (`begin`/`end
 ### Utilities
 
 - [`childrenArray()`](../packages/core/docs/api/functions/childrenArray.md) + [`findKeyedChild()`](../packages/core/docs/api/functions/findKeyedChild.md) to decompose children.
+- [`listItems()`](../packages/core/docs/api/functions/listItems.md) to collect the items of a list. Unlike `childrenArray()`, it replaces a `<For>` or `<List>` child without separator props by the items it renders, so a component can place a separator between every item and decide by an item's kind, its index or the number of items (a trailing comma that depends on the last item, a one-element tuple). Call it where the items render, not before entering a scope: the `<For>` callbacks run when it collects.
 - [`emitSymbol()`](../packages/core/docs/api/functions/emitSymbol.md) and [`moveTakenMembersTo()`](../packages/core/docs/api/functions/moveTakenMembersTo.md) for expression components that produce symbols.
 
 ### Parameter Descriptors

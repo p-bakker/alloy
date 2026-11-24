@@ -161,8 +161,40 @@ type Part = Children | Segment;
  *
  * Call this in the component that renders the items, inside the context they
  * render in: the `<For>` callbacks run when the items are collected.
+ *
+ * Use it in a component that places its own separators, where you would
+ * otherwise collect `props.children` yourself. Seeing every item lets the
+ * component decide by an item's kind, its index or the number of items, for
+ * example a trailing comma that depends on what the last item is or on there
+ * being only one, wherever the items come from.
+ *
+ * @example
+ *
+ * ```tsx
+ * function ParameterList(props: { children: Children }) {
+ *   const items = listItems(() => props.children, { preserveFragments: true });
+ *   return (
+ *     <group>
+ *       {"("}
+ *       <indent>
+ *         <sbr />
+ *         <For each={items} comma line>
+ *           {(item) => item}
+ *         </For>
+ *         <ifBreak>,</ifBreak>
+ *       </indent>
+ *       <sbr />
+ *       {")"}
+ *     </group>
+ *   );
+ * }
+ * ```
+ *
+ * @param fn - Returns the children, usually `() => props.children`.
+ * @param options - How to collect the children; see {@link ChildrenOptions}.
+ * @returns A memo of the items, in order.
  */
-function listItems(
+export function listItems(
   fn: () => Children,
   options: ChildrenOptions = {},
 ): () => Children[] {
