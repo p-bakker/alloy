@@ -190,6 +190,13 @@ export const TracePhase = {
       bg: { r: 100, g: 75, b: 0 },
     },
   },
+  print: {
+    layoutChoice: {
+      area: "print",
+      subarea: "layoutChoice",
+      bg: { r: 120, g: 60, b: 160 },
+    },
+  },
   render: {
     worker: { area: "render", subarea: "worker", bg: { r: 100, g: 50, b: 0 } },
     appendChild: {

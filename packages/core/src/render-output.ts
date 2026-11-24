@@ -12,7 +12,7 @@
 
 import { debug, isDevtoolsEnabled } from "./debug/index.js";
 import { closeTrace } from "./debug/trace-writer.js";
-import { isTraceEnabled } from "./debug/trace.js";
+import { isTraceEnabled, trace, TracePhase } from "./debug/trace.js";
 import {
   attachDiagnosticsCollector,
   DiagnosticsCollector,
@@ -238,7 +238,16 @@ export function printNode(node: AlloyNode, opts?: PrintTreeOptions): string {
     tabWidth: opts?.tabWidth ?? 2,
     useTabs: opts?.useTabs ?? false,
   };
-  let formatted = printNodeToString(node, merged).formatted;
+  const result = printNodeToString(node, merged);
+  const { choices, trials, reuses } = result.choiceStats;
+  if (choices > 0) {
+    trace(
+      TracePhase.print.layoutChoice,
+      () =>
+        `${choices} <layoutChoice> elements: ${trials} trial layouts, ${reuses} reused`,
+    );
+  }
+  let formatted = result.formatted;
   if (opts?.insertFinalNewLine && !formatted.endsWith("\n")) formatted += "\n";
   return formatted;
 }
