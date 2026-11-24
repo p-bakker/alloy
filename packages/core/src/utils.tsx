@@ -15,6 +15,7 @@ import {
   shallowRef,
   untrack,
 } from "./reactivity.js";
+import { isRefkeyable } from "./refkey.js";
 import { AlloyNode, FRAGMENT_NODE } from "./render/node.js";
 import type { Children, ComponentCreator } from "./runtime/component.js";
 import {
@@ -501,7 +502,8 @@ export function children(
     } else if (
       typeof children === "function" &&
       !isComponentCreator(children) &&
-      !_isIntrinsicCreator(children)
+      !_isIntrinsicCreator(children) &&
+      !isRefkeyable(children)
     ) {
       return collectChildren(children());
     } else if (children instanceof AlloyNode) {

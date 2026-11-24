@@ -4,6 +4,8 @@ import {
   childrenArray,
   code,
   isComponentCreator,
+  REFKEYABLE,
+  refkey,
 } from "@alloy-js/core";
 import { expect, it } from "vitest";
 
@@ -72,4 +74,21 @@ it("does not eagerly invoke intrinsic creators from indented code blocks", () =>
       return 1;
     }
   `);
+});
+
+it("does not invoke a callable refkeyable", () => {
+  // A function that is also refkeyable (for example a type reference that can
+  // be used as a component) is a refkey when inserted, not a reactive thunk.
+  let calls = 0;
+  const key = refkey();
+  const callable = Object.assign(
+    () => {
+      calls++;
+      return "called";
+    },
+    { [REFKEYABLE]: () => key },
+  );
+
+  expect(childrenArray(() => ["a", callable])).toEqual(["a", callable]);
+  expect(calls).toBe(0);
 });
