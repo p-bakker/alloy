@@ -89,6 +89,13 @@ export {
   type Insertable,
   type NodeType,
 } from "./render/node.js";
+export {
+  firstFits,
+  type LayoutChoiceAlternative,
+  type LayoutChoiceResult,
+  type LayoutChoicePosition,
+  type LayoutChoiceRule,
+} from "./render/layout-choice.js";
 export * from "./resource.js";
 export * from "./runtime/component.js";
 export type * from "./runtime/intrinsic.js";

@@ -11,6 +11,10 @@
  * intrinsic kind.
  */
 
+import type {
+  LayoutChoiceAlternative,
+  LayoutChoiceRule,
+} from "../render/layout-choice.js";
 import type { Children } from "./component.js";
 
 export interface IntrinsicElements {
@@ -109,6 +113,20 @@ export interface IntrinsicElements {
    * `groupId` is broken. Otherwise, `flatContents` is printed instead.
    */
   ifBreak: { children: Children; flatContents?: Children; groupId?: symbol };
+
+  /**
+   * Lays its children out in one of several ways and keeps the one `rule`
+   * picks. The children are rendered once; each alternative only forces
+   * groups inside them, named by their `id`, to print `"flat"` or
+   * `"break"`. `rule` (default `firstFits`) compares trial layouts of
+   * the alternatives. Until the choice is printed, enclosing groups measure
+   * it as its first alternative. See the formatting docs.
+   */
+  layoutChoice: {
+    alternatives: readonly LayoutChoiceAlternative[];
+    rule?: LayoutChoiceRule;
+    children: Children;
+  };
 
   /**
    * Print this content at the end of the line. Useful for things like line
